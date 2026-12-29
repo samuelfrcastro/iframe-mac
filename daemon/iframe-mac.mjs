@@ -77,6 +77,22 @@ if (!SUPABASE_URL || !SERVICE_KEY) {
   process.exit(1);
 }
 
+// ── Chave recusada pelo hub ──────────────────────────────────────────────────
+// Com a chave desligada, o socket tentava de 10 em 10 s e o launchd relançava o
+// processo de 5 em 5 min, para sempre (Papa Grupos, erro 265). Aqui pergunta-se
+// uma vez ao hub; se responder 401, espera-se e sai-se, e o launchd relança já com
+// o .env.agent do momento. Sem rede ou com o hub avariado, segue-se como sempre.
+const RECUSA_MS = Number(process.env.BRIDGE_REFUSED_WAIT_MS) || 60 * 60_000;
+const hubStatus = await fetch(`${SUPABASE_URL}/auth/v1/settings`, {
+  headers: { apikey: SERVICE_KEY },
+  signal: AbortSignal.timeout(10_000),
+}).then((r) => r.status, () => 0);
+if (hubStatus === 401) {
+  console.error(`[bridge] o hub recusou a chave (401) — atualiza SUPABASE_SERVICE_ROLE_KEY no .env.agent; saio daqui a ${Math.round(RECUSA_MS / 60_000)} min`);
+  await new Promise((r) => setTimeout(r, RECUSA_MS));
+  process.exit(1);
+}
+
 // ── Auth HMAC ────────────────────────────────────────────────────────────────
 const BRIDGE_SECRET = process.env.BRIDGE_SECRET || "";
 if (!BRIDGE_SECRET) {
